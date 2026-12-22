@@ -55,7 +55,12 @@ function validateTelegramInitData(initData, botToken) {
 }
 
 function getTelegramBotToken() {
-  return (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+  let token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+  token = token.replace(/^["'`]|["'`]$/g, "");
+  token = token.replace(/^https?:\/\/api\.telegram\.org\/bot/i, "");
+  token = token.replace(/^bot(?=\d+:)/i, "");
+  token = token.replace(/\/(?:getMe|setChatMenuButton|getChatMember).*$/i, "");
+  return token.trim();
 }
 
 function requireTelegramAuth(req, res, next) {
