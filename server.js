@@ -54,9 +54,13 @@ function validateTelegramInitData(initData, botToken) {
   } catch { return { user: null, reason: "user_invalid" }; }
 }
 
+function getTelegramBotToken() {
+  return (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+}
+
 function requireTelegramAuth(req, res, next) {
-  if (!process.env.TELEGRAM_BOT_TOKEN) return res.status(503).json({ error: "Авторизация Telegram не настроена." });
-  const validation = validateTelegramInitData(req.get("X-Telegram-Init-Data"), process.env.TELEGRAM_BOT_TOKEN);
+  if (!getTelegramBotToken()) return res.status(503).json({ error: "Авторизация Telegram не настроена." });
+  const validation = validateTelegramInitData(req.get("X-Telegram-Init-Data"), getTelegramBotToken());
   if (!validation.user) {
     console.warn("Telegram auth rejected:", validation.reason);
     return res.status(401).json({ error: "Сессия Telegram недействительна.", reason: validation.reason });
@@ -84,7 +88,7 @@ async function ensureSchema() {
 }
 
 async function configureTelegramMenuButton() {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const token = getTelegramBotToken();
   if (!token) {
     console.warn("Telegram bot setup skipped: token_missing");
     return;
@@ -127,8 +131,8 @@ app.get("/api/health", (_req, res) => res.json({ ok: true, app: "NERIVA VPN" }))
 app.get("/api/servers", (_req, res) => res.json({ servers }));
 
 app.post("/api/session", (req, res) => {
-  if (!process.env.TELEGRAM_BOT_TOKEN) return res.status(503).json({ authenticated: false, error: "Авторизация Telegram пока не настроена." });
-  const validation = validateTelegramInitData(req.body?.initData, process.env.TELEGRAM_BOT_TOKEN);
+  if (!getTelegramBotToken()) return res.status(503).json({ authenticated: false, error: "Авторизация Telegram пока не настроена." });
+  const validation = validateTelegramInitData(req.body?.initData, getTelegramBotToken());
   if (!validation.user) {
     console.warn("Telegram session rejected:", validation.reason);
     return res.status(401).json({ authenticated: false, error: "Не удалось подтвердить профиль Telegram.", reason: validation.reason });
@@ -154,7 +158,7 @@ app.post("/api/claim-subscription", requireTelegramAuth, requireDatabase, async 
   const channelId = process.env.REQUIRED_CHANNEL_ID;
   const channelUrl = process.env.REQUIRED_CHANNEL_URL;
   if (!channelId || !channelUrl) return res.status(503).json({ error: "Обязательный Telegram-канал ещё не настроен." });
-  const tgResponse = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/getChatMember`, {
+  const tgResponse = await fetch(`https://api.telegram.org/bot${getTelegramBotToken()}/getChatMember`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id: channelId, user_id: req.telegramUser.id })
   });
   const tgData = await tgResponse.json().catch(() => null);
