@@ -76,9 +76,13 @@ async function loadAccount(){
       subscriptionState.textContent = "Активна до " + new Date(data.subscription.accessUntil).toLocaleDateString("ru-RU");
       subscriptionState.className = "subscription-state active";
       claimButton.hidden = true;
+      openChannelButton.hidden = true;
+      claimFeedback.textContent = "Твоя подписка уже действует.";
     }else if(data.subscription.trialAlreadyGranted){
       subscriptionState.textContent = "Пробный месяц уже использован. Доступ закончился или ожидает продления.";
       claimButton.disabled = true;
+      openChannelButton.hidden = true;
+      claimFeedback.textContent = "Бесплатный пробный период можно получить только один раз.";
     }else{
       subscriptionState.textContent = "Подпишись на канал и нажми кнопку проверки.";
       channelLink.href = data.channel.url || "https://t.me/NerivaVPN";
