@@ -47,6 +47,9 @@ function verifyTelegramInitData(initData, botToken) {
   }
 }
 
+app.get("/privacy", (_req, res) => res.sendFile(path.join(__dirname, "public", "privacy.html")));
+app.get("/faq", (_req, res) => res.sendFile(path.join(__dirname, "public", "faq.html")));
+
 app.get("/api/health", (_req, res) => res.json({ ok: true, app: "NERIVA VPN" }));
 app.get("/api/servers", (_req, res) => res.json({ servers }));
 
