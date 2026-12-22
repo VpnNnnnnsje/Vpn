@@ -30,34 +30,38 @@ const servers = [
   { id: "game", name: "Игровой сервер", city: "Германия", flag: "🎮", type: "gaming", status: "setup_required" }
 ];
 
-function verifyTelegramInitData(initData, botToken) {
-  if (typeof initData !== "string" || !initData || initData.length > 4096) return null;
+function validateTelegramInitData(initData, botToken) {
+  if (typeof initData !== "string" || !initData) return { user: null, reason: "missing_init_data" };
+  if (initData.length > 16384) return { user: null, reason: "payload_too_large" };
   const params = new URLSearchParams(initData);
   const keys = [...params.keys()];
-  if (new Set(keys).size !== keys.length) return null;
+  if (new Set(keys).size !== keys.length) return { user: null, reason: "duplicate_fields" };
   const receivedHash = params.get("hash");
   const authDate = Number(params.get("auth_date"));
   const now = Math.floor(Date.now() / 1000);
-  if (!receivedHash || !/^[a-f0-9]{64}$/i.test(receivedHash)) return null;
-  if (!Number.isSafeInteger(authDate) || authDate > now + 60 || now - authDate > 86400) return null;
+  if (!receivedHash || !/^[a-f0-9]{64}$/i.test(receivedHash)) return { user: null, reason: "hash_missing_or_invalid" };
+  if (!Number.isSafeInteger(authDate) || authDate > now + 60 || now - authDate > 86400) return { user: null, reason: "auth_date_invalid_or_expired" };
   params.delete("hash");
   const dataCheckString = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => `${key}=${value}`).join("\n");
   const secretKey = crypto.createHmac("sha256", "WebAppData").update(botToken).digest();
   const calculatedHash = crypto.createHmac("sha256", secretKey).update(dataCheckString).digest();
   const expectedHash = Buffer.from(receivedHash, "hex");
-  if (expectedHash.length !== calculatedHash.length || !crypto.timingSafeEqual(expectedHash, calculatedHash)) return null;
+  if (expectedHash.length !== calculatedHash.length || !crypto.timingSafeEqual(expectedHash, calculatedHash)) return { user: null, reason: "hash_mismatch" };
   try {
     const user = JSON.parse(params.get("user") || "null");
-    if (!user || !Number.isSafeInteger(user.id)) return null;
-    return { id: user.id, first_name: String(user.first_name || "").slice(0, 64), username: String(user.username || "").slice(0, 64) };
-  } catch { return null; }
+    if (!user || !Number.isSafeInteger(user.id)) return { user: null, reason: "user_invalid" };
+    return { user: { id: user.id, first_name: String(user.first_name || "").slice(0, 64), username: String(user.username || "").slice(0, 64) }, reason: null };
+  } catch { return { user: null, reason: "user_invalid" }; }
 }
 
 function requireTelegramAuth(req, res, next) {
   if (!process.env.TELEGRAM_BOT_TOKEN) return res.status(503).json({ error: "Авторизация Telegram не настроена." });
-  const user = verifyTelegramInitData(req.get("X-Telegram-Init-Data"), process.env.TELEGRAM_BOT_TOKEN);
-  if (!user) return res.status(401).json({ error: "Сессия Telegram недействительна. Открой приложение через бота." });
-  req.telegramUser = user;
+  const validation = validateTelegramInitData(req.get("X-Telegram-Init-Data"), process.env.TELEGRAM_BOT_TOKEN);
+  if (!validation.user) {
+    console.warn("Telegram auth rejected:", validation.reason);
+    return res.status(401).json({ error: "Сессия Telegram недействительна.", reason: validation.reason });
+  }
+  req.telegramUser = validation.user;
   next();
 }
 function requireDatabase(req, res, next) {
@@ -86,8 +90,12 @@ app.get("/api/servers", (_req, res) => res.json({ servers }));
 
 app.post("/api/session", (req, res) => {
   if (!process.env.TELEGRAM_BOT_TOKEN) return res.status(503).json({ authenticated: false, error: "Авторизация Telegram пока не настроена." });
-  const user = verifyTelegramInitData(req.body?.initData, process.env.TELEGRAM_BOT_TOKEN);
-  if (!user) return res.status(401).json({ authenticated: false, error: "Не удалось подтвердить профиль Telegram. Открой приложение через бота." });
+  const validation = validateTelegramInitData(req.body?.initData, process.env.TELEGRAM_BOT_TOKEN);
+  if (!validation.user) {
+    console.warn("Telegram session rejected:", validation.reason);
+    return res.status(401).json({ authenticated: false, error: "Не удалось подтвердить профиль Telegram.", reason: validation.reason });
+  }
+  const user = validation.user;
   return res.json({ authenticated: true, user: { id: user.id, first_name: user.first_name } });
 });
 
