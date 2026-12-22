@@ -45,7 +45,7 @@ async function loadServers(){
     data.servers.forEach(server => {
       const item = document.createElement("button");
       item.className = "server"; item.type = "button";
-      item.innerHTML = '<span class="flag"></span><span class="server-info"><b></b><small></small></span><span class="tag">СКОРО</span>';
+      item.innerHTML = '<span class="flag"></span><span class="server-info"><b></b><small></small></span><span class="tag" title="Ожидает запуска" aria-label="Ожидает запуска">🕒</span>';
       item.querySelector(".flag").textContent = server.flag;
       item.querySelector(".server-info b").textContent = server.name;
       item.querySelector(".server-info small").textContent = server.city;
