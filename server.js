@@ -9,6 +9,8 @@ app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' https://telegram.org; connect-src 'self'; img-src 'self' data:; style-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   next();
 });
 app.use(express.static(path.join(__dirname, "public")));
@@ -62,7 +64,20 @@ app.post("/api/session", (req, res) => {
   return res.json({ authenticated: true, user });
 });
 
-app.post("/api/connect", (req, res) => {
+function requireTelegramAuth(req, res, next) {
+  if (!process.env.TELEGRAM_BOT_TOKEN) {
+    return res.status(503).json({ error: "Авторизация Telegram пока не настроена." });
+  }
+  const initData = req.get("X-Telegram-Init-Data");
+  const user = verifyTelegramInitData(initData, process.env.TELEGRAM_BOT_TOKEN);
+  if (!user) {
+    return res.status(401).json({ error: "Сначала открой NERIVA через Telegram-бота." });
+  }
+  req.telegramUser = user;
+  next();
+}
+
+app.post("/api/connect", requireTelegramAuth, (req, res) => {
   const server = servers.find(item => item.id === req.body?.serverId);
   if (!server) return res.status(400).json({ error: "Неизвестный сервер" });
   return res.status(503).json({ error: "Подключение ещё не готово: VPN-инфраструктура и персональные конфигурации не подключены." });
