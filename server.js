@@ -83,25 +83,47 @@ async function ensureSchema() {
   `);
 }
 
+async function configureTelegramMenuButton() {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) {
+    console.warn("Telegram bot setup skipped: token_missing");
+    return;
+  }
+  try {
+    const meResponse = await fetch("https://api.telegram.org/bot" + token + "/getMe", { signal: AbortSignal.timeout(8000) });
+    const me = await meResponse.json().catch(() => null);
+    if (!meResponse.ok || !me?.ok || !me.result?.is_bot) {
+      console.warn("Telegram bot setup rejected:", { httpStatus: meResponse.status, errorCode: me?.error_code || null });
+      return;
+    }
+    if (me.result.username !== "NerivaVPN_bot") {
+      console.warn("Telegram bot setup skipped: unexpected_bot_identity");
+      return;
+    }
+    const menuResponse = await fetch("https://api.telegram.org/bot" + token + "/setChatMenuButton", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ menu_button: {
+        type: "web_app",
+        text: "Открыть NERIVA",
+        web_app: { url: "https://neriva-vpn-production.up.railway.app/" }
+      } }),
+      signal: AbortSignal.timeout(8000)
+    });
+    const menuData = await menuResponse.json().catch(() => null);
+    if (!menuResponse.ok || !menuData?.ok) {
+      console.warn("Telegram menu button setup rejected:", { httpStatus: menuResponse.status, errorCode: menuData?.error_code || null });
+      return;
+    }
+    console.log("Telegram Mini App menu button configured for NerivaVPN_bot");
+  } catch (error) {
+    console.warn("Telegram bot setup network failure:", error?.name || "unknown");
+  }
+}
+
 app.get("/privacy", (_req, res) => res.sendFile(path.join(__dirname, "public", "privacy.html")));
 app.get("/faq", (_req, res) => res.sendFile(path.join(__dirname, "public", "faq.html")));
 app.get("/api/health", (_req, res) => res.json({ ok: true, app: "NERIVA VPN" }));
-app.get("/api/telegram-bot-check", async (_req, res) => {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) return res.status(503).json({ configured: false, error: "Bot token is not configured" });
-  try {
-    const response = await fetch("https://api.telegram.org/bot" + token + "/getMe", { signal: AbortSignal.timeout(8000) });
-    const data = await response.json().catch(() => null);
-    if (!response.ok || !data?.ok || !data.result?.is_bot) {
-      console.warn("Telegram bot identity check rejected:", { httpStatus: response.status, errorCode: data?.error_code || null });
-      return res.status(502).json({ configured: true, valid: false, reason: response.status === 401 ? "token_rejected" : "telegram_api_error" });
-    }
-    return res.json({ configured: true, valid: true, username: data.result.username || null });
-  } catch (error) {
-    console.warn("Telegram bot identity check network failure:", error?.name || "unknown");
-    return res.status(502).json({ configured: true, valid: false, reason: "telegram_unreachable" });
-  }
-});
 app.get("/api/servers", (_req, res) => res.json({ servers }));
 
 app.post("/api/session", (req, res) => {
@@ -169,7 +191,10 @@ app.post("/api/connect", requireTelegramAuth, (req, res) => {
 });
 
 app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
-ensureSchema().then(() => app.listen(PORT, "0.0.0.0", () => console.log(`NERIVA VPN listening on ${PORT}`))).catch(error => {
+ensureSchema().then(async () => {
+  await configureTelegramMenuButton();
+  app.listen(PORT, "0.0.0.0", () => console.log(`NERIVA VPN listening on ${PORT}`));
+}).catch(error => {
   console.error("Database initialization failed:", error.message);
   process.exit(1);
 });
