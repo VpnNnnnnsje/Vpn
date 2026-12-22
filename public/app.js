@@ -9,6 +9,8 @@ const accountUsername = document.querySelector("#account-username");
 const accountCreated = document.querySelector("#account-created");
 const subscriptionState = document.querySelector("#subscription-state");
 const claimButton = document.querySelector("#claim-subscription");
+const openChannelButton = document.querySelector("#open-channel");
+const claimFeedback = document.querySelector("#claim-feedback");
 const channelLink = document.querySelector("#channel-link");
 const referralLink = document.querySelector("#referral-link");
 const copyReferral = document.querySelector("#copy-referral");
@@ -77,13 +79,12 @@ async function loadAccount(){
     }else if(data.subscription.trialAlreadyGranted){
       subscriptionState.textContent = "Пробный месяц уже использован. Доступ закончился или ожидает продления.";
       claimButton.disabled = true;
-    }else if(!data.channel.configured){
-      subscriptionState.textContent = "Аккаунт создан. Обязательный канал ещё не настроен.";
-      claimButton.disabled = true;
     }else{
       subscriptionState.textContent = "Подпишись на канал и нажми кнопку проверки.";
-      channelLink.href = data.channel.url; channelLink.hidden = false;
+      channelLink.href = data.channel.url || "https://t.me/NerivaVPN";
+      channelLink.hidden = false;
       claimButton.disabled = false;
+      openChannelButton.hidden = false;
     }
     if(data.referral?.url){
       referralLink.textContent = data.referral.url;
@@ -95,6 +96,13 @@ async function loadAccount(){
     subscriptionState.textContent = "Не удалось загрузить данные аккаунта.";
   }
 }
+openChannelButton.addEventListener("click",()=>{
+  const url = "https://t.me/NerivaVPN";
+  const webApp = window.Telegram?.WebApp;
+  if (webApp?.openTelegramLink) webApp.openTelegramLink(url);
+  else window.open(url,"_blank","noopener,noreferrer");
+  claimFeedback.textContent = "Подпишись на @NerivaVPN, затем вернись в приложение и нажми «Проверить подписку».";
+});
 copyReferral.addEventListener("click",async()=>{
   const value=referralLink.textContent;
   try{
@@ -115,8 +123,11 @@ claimButton.addEventListener("click", async () => {
     subscriptionState.textContent = data.granted
       ? "Готово! Подписка на 30 дней активна до " + new Date(data.accessUntil).toLocaleDateString("ru-RU")
       : (data.error || "Не удалось выдать подписку.");
+    claimFeedback.textContent = data.granted
+      ? (data.notificationSent ? "🔥 Подписка активирована! Бот отправил тебе сообщение в Telegram." : "🔥 Подписка активирована! Но бот не смог отправить сообщение — открой @NerivaVPN_bot и нажми /start.")
+      : (data.channelUrl && data.error ? "Подпишись на @NerivaVPN, вернись сюда и попробуй снова." : (data.error || "Проверь подписку ещё раз."));
     if(data.granted || response.status === 409){claimButton.hidden = true;accountLoaded=false;await loadAccount();}
-    else claimButton.disabled = false;
+    else { claimButton.disabled = false; if (response.status === 403) claimFeedback.textContent = "Подписка пока не найдена. Подпишись на @NerivaVPN и нажми проверку ещё раз."; }
   }catch{ subscriptionState.textContent = "Ошибка проверки. Попробуй ещё раз."; claimButton.disabled = false; }
   claimButton.textContent = "Проверить подписку";
 });
