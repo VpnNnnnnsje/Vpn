@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://neriva-vpn-production.up.railway.app/sitemap.xml
