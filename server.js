@@ -178,11 +178,23 @@ app.get("/api/account", requireTelegramAuth, requireDatabase, async (req, res) =
 app.post("/api/claim-subscription", requireTelegramAuth, requireDatabase, async (req, res) => {
   const channelId = process.env.REQUIRED_CHANNEL_ID || "@NerivaVPN";
   const channelUrl = process.env.REQUIRED_CHANNEL_URL || "https://t.me/NerivaVPN";
-  const tgResponse = await fetch(`https://api.telegram.org/bot${getTelegramBotToken()}/getChatMember`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id: channelId, user_id: req.telegramUser.id })
-  });
-  const tgData = await tgResponse.json().catch(() => null);
-  if (!tgResponse.ok || !tgData?.ok) return res.status(502).json({ error: "Telegram не смог проверить подписку. Убедись, что бот добавлен в канал и имеет право проверять участников." });
+  let tgData;
+  try {
+    const tgResponse = await fetch(`https://api.telegram.org/bot${getTelegramBotToken()}/getChatMember`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chat_id: channelId, user_id: req.telegramUser.id }),
+      signal: AbortSignal.timeout(8000)
+    });
+    tgData = await tgResponse.json().catch(() => null);
+    if (!tgResponse.ok || !tgData?.ok) {
+      console.warn("Telegram membership check rejected:", tgData?.error_code || tgResponse.status);
+      return res.status(502).json({ error: "Telegram не смог проверить подписку. Попробуй ещё раз позже." });
+    }
+  } catch (telegramError) {
+    console.warn("Telegram membership check failed:", telegramError?.name || "unknown");
+    return res.status(502).json({ error: "Сервис Telegram временно недоступен. Попробуй ещё раз позже." });
+  }
   const status = tgData.result?.status;
   if (!["creator", "administrator", "member"].includes(status) && !(status === "restricted" && tgData.result?.is_member)) {
     return res.status(403).json({ error: "Сначала подпишись на обязательный канал.", channelUrl });
