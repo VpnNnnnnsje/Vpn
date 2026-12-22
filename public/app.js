@@ -1,6 +1,11 @@
 const root = document.querySelector("#servers");
 const button = document.querySelector("#connect");
 const message = document.querySelector("#message");
+const accountPanel = document.querySelector("#account-panel");
+const accountId = document.querySelector("#account-id");
+const subscriptionState = document.querySelector("#subscription-state");
+const claimButton = document.querySelector("#claim-subscription");
+const channelLink = document.querySelector("#channel-link");
 let selected = null;
 let telegramInitData = "";
 
@@ -12,73 +17,76 @@ async function loadServers(){
     root.innerHTML = "";
     data.servers.forEach(server => {
       const item = document.createElement("button");
-      item.className = "server";
-      item.type = "button";
-      item.innerHTML = '<span class="flag"></span><span class="server-info"><b></b><small></small></span><span class="tag"></span>';
+      item.className = "server"; item.type = "button";
+      item.innerHTML = '<span class="flag"></span><span class="server-info"><b></b><small></small></span><span class="tag">СКОРО</span>';
       item.querySelector(".flag").textContent = server.flag;
       item.querySelector(".server-info b").textContent = server.name;
       item.querySelector(".server-info small").textContent = server.city;
-      item.querySelector(".tag").textContent = "СКОРО";
       item.addEventListener("click", () => {
         selected = server.id;
         document.querySelectorAll(".server").forEach(el => el.classList.remove("selected"));
-        item.classList.add("selected");
-        button.disabled = false;
+        item.classList.add("selected"); button.disabled = false;
         button.textContent = "Проверить готовность";
         message.textContent = "Выбрана локация: " + server.name + ". Подключения пока не запущены.";
       });
       root.appendChild(item);
     });
-  }catch{
-    root.textContent = "Не удалось загрузить список серверов.";
-  }
+  }catch{ root.textContent = "Не удалось загрузить список серверов."; }
 }
 
+async function loadAccount(){
+  const response = await fetch("/api/account", {headers:{"X-Telegram-Init-Data":telegramInitData}});
+  const data = await response.json();
+  accountPanel.hidden = false;
+  if(!response.ok){ subscriptionState.textContent = data.error || "Аккаунт пока недоступен."; claimButton.disabled = true; return; }
+  accountId.textContent = data.account.id;
+  if(data.subscription.active){
+    subscriptionState.textContent = "Подписка активна до " + new Date(data.subscription.accessUntil).toLocaleDateString("ru-RU");
+    claimButton.hidden = true;
+  }else if(data.subscription.trialAlreadyGranted){
+    subscriptionState.textContent = "Пробный месяц уже использован. Доступ закончился или ожидает продления.";
+    claimButton.disabled = true;
+  }else if(!data.channel.configured){
+    subscriptionState.textContent = "Аккаунт создан. Обязательный канал ещё не настроен.";
+    claimButton.disabled = true;
+  }else{
+    subscriptionState.textContent = "Подпишись на канал и нажми кнопку проверки.";
+    channelLink.href = data.channel.url; channelLink.hidden = false;
+    claimButton.disabled = false;
+  }
+}
+claimButton.addEventListener("click", async () => {
+  claimButton.disabled = true; claimButton.textContent = "Проверяем подписку…";
+  try{
+    const response = await fetch("/api/claim-subscription",{method:"POST",headers:{"X-Telegram-Init-Data":telegramInitData}});
+    const data = await response.json();
+    subscriptionState.textContent = data.granted
+      ? "Готово! Подписка на 30 дней активна до " + new Date(data.accessUntil).toLocaleDateString("ru-RU")
+      : (data.error || "Не удалось выдать подписку.");
+    if(data.granted || response.status === 409) claimButton.hidden = true;
+    else claimButton.disabled = false;
+  }catch{ subscriptionState.textContent = "Ошибка проверки. Попробуй ещё раз."; claimButton.disabled = false; }
+  claimButton.textContent = "Проверить подписку";
+});
 async function verifyTelegramSession(){
   const webApp = window.Telegram?.WebApp;
-  if(!webApp) return;
-  webApp.ready();
-  webApp.expand();
-  telegramInitData = webApp.initData || "";
-  if(!telegramInitData){
-    message.textContent = "Открой NERIVA через Telegram-бота для входа.";
-    return;
-  }
+  if(!webApp) { message.textContent = "Открой NERIVA через Telegram-бота."; return; }
+  webApp.ready(); webApp.expand(); telegramInitData = webApp.initData || "";
+  if(!telegramInitData){ message.textContent = "Открой NERIVA через Telegram-бота для входа."; return; }
   try{
-    const response = await fetch("/api/session", {
-      method: "POST",
-      headers: {"Content-Type":"application/json"},
-      body: JSON.stringify({initData:webApp.initData})
-    });
+    const response = await fetch("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:telegramInitData})});
     const data = await response.json();
-    if(data.authenticated){
-      message.textContent = "Добро пожаловать, " + (data.user.first_name || "пользователь") + ". Выбери сервер.";
-    }else{
-      message.textContent = data.error || "Не удалось подтвердить профиль Telegram.";
-    }
-  }catch{
-    message.textContent = "Не удалось проверить вход через Telegram.";
-  }
+    if(data.authenticated){ message.textContent = "Аккаунт Telegram подтверждён. Твой ID и подписка — ниже."; await loadAccount(); }
+    else message.textContent = data.error || "Не удалось подтвердить профиль Telegram.";
+  }catch{ message.textContent = "Не удалось проверить вход через Telegram."; }
 }
-
 button.addEventListener("click", async () => {
   if(!selected) return;
-  button.disabled = true;
-  button.textContent = "Проверяем…";
+  button.disabled = true; button.textContent = "Проверяем…";
   try{
-    const response = await fetch("/api/connect", {
-      method:"POST",
-      headers:{"Content-Type":"application/json","X-Telegram-Init-Data":telegramInitData},
-      body:JSON.stringify({serverId:selected})
-    });
-    const data = await response.json();
-    message.textContent = data.error || "Подключение пока недоступно.";
-  }catch{
-    message.textContent = "Ошибка связи с сервером. Попробуй позже.";
-  }
-  button.disabled = false;
-  button.textContent = "Проверить готовность";
+    const response = await fetch("/api/connect",{method:"POST",headers:{"Content-Type":"application/json","X-Telegram-Init-Data":telegramInitData},body:JSON.stringify({serverId:selected})});
+    const data = await response.json(); message.textContent = data.error || "Подключение пока недоступно.";
+  }catch{ message.textContent = "Ошибка связи с сервером. Попробуй позже."; }
+  button.disabled = false; button.textContent = "Проверить готовность";
 });
-
-loadServers();
-verifyTelegramSession();
+loadServers(); verifyTelegramSession();
