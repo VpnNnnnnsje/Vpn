@@ -3,11 +3,36 @@ const button = document.querySelector("#connect");
 const message = document.querySelector("#message");
 const accountPanel = document.querySelector("#account-panel");
 const accountId = document.querySelector("#account-id");
+const telegramId = document.querySelector("#telegram-id");
+const accountName = document.querySelector("#account-name");
+const accountUsername = document.querySelector("#account-username");
+const accountCreated = document.querySelector("#account-created");
 const subscriptionState = document.querySelector("#subscription-state");
 const claimButton = document.querySelector("#claim-subscription");
 const channelLink = document.querySelector("#channel-link");
+const referralLink = document.querySelector("#referral-link");
+const copyReferral = document.querySelector("#copy-referral");
+const profileOpen = document.querySelector("#profile-open");
+const profileClose = document.querySelector("#profile-close");
 let selected = null;
 let telegramInitData = "";
+let accountLoaded = false;
+
+function openAccount(){
+  accountPanel.hidden = false;
+  accountPanel.setAttribute("aria-hidden","false");
+  document.body.classList.add("modal-open");
+  if(!accountLoaded && telegramInitData) loadAccount();
+}
+function closeAccount(){
+  accountPanel.hidden = true;
+  accountPanel.setAttribute("aria-hidden","true");
+  document.body.classList.remove("modal-open");
+}
+profileOpen.addEventListener("click",openAccount);
+profileClose.addEventListener("click",closeAccount);
+accountPanel.addEventListener("click",event=>{if(event.target===accountPanel)closeAccount();});
+document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!accountPanel.hidden)closeAccount();});
 
 async function loadServers(){
   try{
@@ -35,26 +60,53 @@ async function loadServers(){
 }
 
 async function loadAccount(){
-  const response = await fetch("/api/account", {headers:{"X-Telegram-Init-Data":telegramInitData}});
-  const data = await response.json();
-  accountPanel.hidden = false;
-  if(!response.ok){ subscriptionState.textContent = data.error || "Аккаунт пока недоступен."; claimButton.disabled = true; return; }
-  accountId.textContent = data.account.id;
-  if(data.subscription.active){
-    subscriptionState.textContent = "Подписка активна до " + new Date(data.subscription.accessUntil).toLocaleDateString("ru-RU");
-    claimButton.hidden = true;
-  }else if(data.subscription.trialAlreadyGranted){
-    subscriptionState.textContent = "Пробный месяц уже использован. Доступ закончился или ожидает продления.";
-    claimButton.disabled = true;
-  }else if(!data.channel.configured){
-    subscriptionState.textContent = "Аккаунт создан. Обязательный канал ещё не настроен.";
-    claimButton.disabled = true;
-  }else{
-    subscriptionState.textContent = "Подпишись на канал и нажми кнопку проверки.";
-    channelLink.href = data.channel.url; channelLink.hidden = false;
-    claimButton.disabled = false;
+  try{
+    const response = await fetch("/api/account", {headers:{"X-Telegram-Init-Data":telegramInitData}});
+    const data = await response.json();
+    if(!response.ok){ subscriptionState.textContent = data.error || "Аккаунт пока недоступен."; claimButton.disabled = true; return; }
+    accountLoaded = true;
+    accountId.textContent = data.account.id;
+    telegramId.textContent = data.account.telegramId || data.account.id;
+    accountName.textContent = data.account.firstName || "Пользователь NERIVA";
+    accountUsername.textContent = data.account.username ? "@"+data.account.username : "Telegram-профиль";
+    accountCreated.textContent = data.account.createdAt ? new Date(data.account.createdAt).toLocaleDateString("ru-RU") : "—";
+    if(data.subscription.active){
+      subscriptionState.textContent = "Активна до " + new Date(data.subscription.accessUntil).toLocaleDateString("ru-RU");
+      subscriptionState.className = "subscription-state active";
+      claimButton.hidden = true;
+    }else if(data.subscription.trialAlreadyGranted){
+      subscriptionState.textContent = "Пробный месяц уже использован. Доступ закончился или ожидает продления.";
+      claimButton.disabled = true;
+    }else if(!data.channel.configured){
+      subscriptionState.textContent = "Аккаунт создан. Обязательный канал ещё не настроен.";
+      claimButton.disabled = true;
+    }else{
+      subscriptionState.textContent = "Подпишись на канал и нажми кнопку проверки.";
+      channelLink.href = data.channel.url; channelLink.hidden = false;
+      claimButton.disabled = false;
+    }
+    if(data.referral?.url){
+      referralLink.textContent = data.referral.url;
+      copyReferral.disabled = false;
+    }else{
+      referralLink.textContent = "Ссылка пока недоступна";
+    }
+  }catch{
+    subscriptionState.textContent = "Не удалось загрузить данные аккаунта.";
   }
 }
+copyReferral.addEventListener("click",async()=>{
+  const value=referralLink.textContent;
+  try{
+    await navigator.clipboard.writeText(value);
+    copyReferral.textContent="Скопировано";
+    setTimeout(()=>copyReferral.textContent="Копировать",1800);
+  }catch{
+    const range=document.createRange();range.selectNodeContents(referralLink);
+    const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+    copyReferral.textContent="Выделено";
+  }
+});
 claimButton.addEventListener("click", async () => {
   claimButton.disabled = true; claimButton.textContent = "Проверяем подписку…";
   try{
@@ -63,7 +115,7 @@ claimButton.addEventListener("click", async () => {
     subscriptionState.textContent = data.granted
       ? "Готово! Подписка на 30 дней активна до " + new Date(data.accessUntil).toLocaleDateString("ru-RU")
       : (data.error || "Не удалось выдать подписку.");
-    if(data.granted || response.status === 409) claimButton.hidden = true;
+    if(data.granted || response.status === 409){claimButton.hidden = true;accountLoaded=false;await loadAccount();}
     else claimButton.disabled = false;
   }catch{ subscriptionState.textContent = "Ошибка проверки. Попробуй ещё раз."; claimButton.disabled = false; }
   claimButton.textContent = "Проверить подписку";
@@ -76,15 +128,17 @@ async function verifyTelegramSession(){
   try{
     const response = await fetch("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:telegramInitData})});
     const data = await response.json();
-    if(data.authenticated){ message.textContent = "Аккаунт Telegram подтверждён. Твой ID и подписка — ниже."; await loadAccount(); }
-    else {
+    if(data.authenticated){
+      message.textContent = "Твой аккаунт Telegram подтверждён. Личный кабинет доступен по иконке справа вверху.";
+      await loadAccount();
+    }else{
       const reasons = {
         missing_init_data: "Telegram не передал данные входа. Нужно открыть именно кнопку приложения в боте.",
         payload_too_large: "Данные Telegram слишком большие для проверки.",
         duplicate_fields: "Telegram передал повторяющиеся поля авторизации.",
         hash_missing_or_invalid: "В данных Telegram отсутствует корректная подпись.",
         auth_date_invalid_or_expired: "Данные входа Telegram устарели. Полностью закрой и заново открой приложение.",
-        hash_mismatch: "Подпись Telegram не совпала. Вероятно, в Railway задан токен не того бота или старый токен.",
+        hash_mismatch: "Подпись Telegram не совпала. Проверь токен бота в Railway.",
         user_invalid: "Telegram не передал корректный профиль пользователя."
       };
       message.textContent = reasons[data.reason] || data.error || "Не удалось подтвердить профиль Telegram.";
