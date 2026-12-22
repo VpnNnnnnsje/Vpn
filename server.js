@@ -84,6 +84,9 @@ async function ensureSchema() {
       telegram_id BIGINT PRIMARY KEY,
       first_name TEXT NOT NULL DEFAULT '',
       username TEXT NOT NULL DEFAULT '',
+      account_code TEXT UNIQUE,
+      referral_code TEXT UNIQUE,
+      referred_by TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       trial_granted_at TIMESTAMPTZ,
       access_until TIMESTAMPTZ,
@@ -148,11 +151,12 @@ app.post("/api/session", (req, res) => {
 
 app.get("/api/account", requireTelegramAuth, requireDatabase, async (req, res) => {
   try {
-    await pool.query("INSERT INTO neriva_accounts (telegram_id, first_name, username) VALUES ($1, $2, $3) ON CONFLICT (telegram_id) DO UPDATE SET first_name = EXCLUDED.first_name, username = EXCLUDED.username",
-      [String(req.telegramUser.id), req.telegramUser.first_name, req.telegramUser.username]);
-    const result = await pool.query("SELECT telegram_id, first_name, username, created_at, trial_granted_at, access_until FROM neriva_accounts WHERE telegram_id = $1", [String(req.telegramUser.id)]);
+    await pool.query("INSERT INTO neriva_accounts (telegram_id, first_name, username, account_code, referral_code) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (telegram_id) DO UPDATE SET first_name = EXCLUDED.first_name, username = EXCLUDED.username, account_code = COALESCE(neriva_accounts.account_code, EXCLUDED.account_code), referral_code = COALESCE(neriva_accounts.referral_code, EXCLUDED.referral_code)",
+      [String(req.telegramUser.id), req.telegramUser.first_name, req.telegramUser.username, "NVR-" + crypto.randomBytes(4).toString("hex").toUpperCase(), crypto.randomBytes(5).toString("hex").toUpperCase()]);
+    const result = await pool.query("SELECT telegram_id, first_name, username, account_code, referral_code, created_at, trial_granted_at, access_until FROM neriva_accounts WHERE telegram_id = $1", [String(req.telegramUser.id)]);
     const row = result.rows[0];
-    res.json({ account: { id: String(row.telegram_id), firstName: row.first_name, username: row.username, createdAt: row.created_at }, subscription: { active: !!row.access_until && new Date(row.access_until) > new Date(), accessUntil: row.access_until, trialAlreadyGranted: !!row.trial_granted_at }, channel: { configured: !!(process.env.REQUIRED_CHANNEL_ID && process.env.REQUIRED_CHANNEL_URL), url: process.env.REQUIRED_CHANNEL_URL || null } });
+    const referralUrl = "https://t.me/NerivaVPN_bot?start=ref_" + row.referral_code;
+    res.json({ account: { id: row.account_code, telegramId: String(row.telegram_id), firstName: row.first_name, username: row.username, createdAt: row.created_at }, subscription: { active: !!row.access_until && new Date(row.access_until) > new Date(), accessUntil: row.access_until, trialAlreadyGranted: !!row.trial_granted_at }, referral: { code: row.referral_code, url: referralUrl, trackingEnabled: false }, channel: { configured: !!(process.env.REQUIRED_CHANNEL_ID && process.env.REQUIRED_CHANNEL_URL), url: process.env.REQUIRED_CHANNEL_URL || null } });
   } catch (error) {
     console.error("account endpoint failed:", error.message);
     res.status(503).json({ error: "Не удалось загрузить аккаунт. Попробуй позже." });
