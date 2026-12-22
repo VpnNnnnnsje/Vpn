@@ -2,6 +2,7 @@ const root = document.querySelector("#servers");
 const button = document.querySelector("#connect");
 const message = document.querySelector("#message");
 let selected = null;
+
 async function loadServers(){
   try{
     const response = await fetch("/api/servers");
@@ -27,19 +28,55 @@ async function loadServers(){
       });
       root.appendChild(item);
     });
-  }catch{root.textContent="Не удалось загрузить список серверов.";}
+  }catch{
+    root.textContent = "Не удалось загрузить список серверов.";
+  }
 }
+
+async function verifyTelegramSession(){
+  const webApp = window.Telegram?.WebApp;
+  if(!webApp) return;
+  webApp.ready();
+  webApp.expand();
+  if(!webApp.initData){
+    message.textContent = "Открой NERIVA через Telegram-бота для входа.";
+    return;
+  }
+  try{
+    const response = await fetch("/api/session", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({initData:webApp.initData})
+    });
+    const data = await response.json();
+    if(data.authenticated){
+      message.textContent = "Добро пожаловать, " + (data.user.first_name || "пользователь") + ". Выбери сервер.";
+    }else{
+      message.textContent = data.error || "Не удалось подтвердить профиль Telegram.";
+    }
+  }catch{
+    message.textContent = "Не удалось проверить вход через Telegram.";
+  }
+}
+
 button.addEventListener("click", async () => {
   if(!selected) return;
   button.disabled = true;
   button.textContent = "Проверяем…";
   try{
-    const response = await fetch("/api/connect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({serverId:selected})});
+    const response = await fetch("/api/connect", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({serverId:selected})
+    });
     const data = await response.json();
     message.textContent = data.error || "Подключение пока недоступно.";
-  }catch{message.textContent="Ошибка связи с сервером. Попробуй позже.";}
+  }catch{
+    message.textContent = "Ошибка связи с сервером. Попробуй позже.";
+  }
   button.disabled = false;
   button.textContent = "Продолжить";
 });
-if(window.Telegram?.WebApp){Telegram.WebApp.ready();Telegram.WebApp.expand();}
+
 loadServers();
+verifyTelegramSession();
