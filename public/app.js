@@ -2,6 +2,7 @@ const root = document.querySelector("#servers");
 const button = document.querySelector("#connect");
 const message = document.querySelector("#message");
 let selected = null;
+let telegramInitData = "";
 
 async function loadServers(){
   try{
@@ -38,7 +39,8 @@ async function verifyTelegramSession(){
   if(!webApp) return;
   webApp.ready();
   webApp.expand();
-  if(!webApp.initData){
+  telegramInitData = webApp.initData || "";
+  if(!telegramInitData){
     message.textContent = "Открой NERIVA через Telegram-бота для входа.";
     return;
   }
@@ -66,7 +68,7 @@ button.addEventListener("click", async () => {
   try{
     const response = await fetch("/api/connect", {
       method:"POST",
-      headers:{"Content-Type":"application/json"},
+      headers:{"Content-Type":"application/json","X-Telegram-Init-Data":telegramInitData},
       body:JSON.stringify({serverId:selected})
     });
     const data = await response.json();
