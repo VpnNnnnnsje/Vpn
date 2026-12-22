@@ -26,10 +26,13 @@ const servers = [
 function verifyTelegramInitData(initData, botToken) {
   if (typeof initData !== "string" || !initData || initData.length > 4096) return null;
   const params = new URLSearchParams(initData);
+  const keys = [...params.keys()];
+  if (new Set(keys).size !== keys.length) return null;
   const receivedHash = params.get("hash");
   const authDate = Number(params.get("auth_date"));
+  const now = Math.floor(Date.now() / 1000);
   if (!receivedHash || !/^[a-f0-9]{64}$/i.test(receivedHash)) return null;
-  if (!Number.isFinite(authDate) || Math.abs(Date.now() / 1000 - authDate) > 86400) return null;
+  if (!Number.isSafeInteger(authDate) || authDate > now + 60 || now - authDate > 86400) return null;
   params.delete("hash");
   params.delete("signature");
   const dataCheckString = [...params.entries()]
