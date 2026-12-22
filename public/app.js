@@ -17,14 +17,14 @@ async function loadServers(){
       item.querySelector(".flag").textContent = server.flag;
       item.querySelector(".server-info b").textContent = server.name;
       item.querySelector(".server-info small").textContent = server.city;
-      item.querySelector(".tag").textContent = server.type === "gaming" ? "GAMING" : "STANDARD";
+      item.querySelector(".tag").textContent = "СКОРО";
       item.addEventListener("click", () => {
         selected = server.id;
         document.querySelectorAll(".server").forEach(el => el.classList.remove("selected"));
         item.classList.add("selected");
         button.disabled = false;
-        button.textContent = "Продолжить";
-        message.textContent = "Выбрана локация: " + server.name;
+        button.textContent = "Проверить готовность";
+        message.textContent = "Выбрана локация: " + server.name + ". Подключения пока не запущены.";
       });
       root.appendChild(item);
     });
@@ -75,7 +75,7 @@ button.addEventListener("click", async () => {
     message.textContent = "Ошибка связи с сервером. Попробуй позже.";
   }
   button.disabled = false;
-  button.textContent = "Продолжить";
+  button.textContent = "Проверить готовность";
 });
 
 loadServers();
