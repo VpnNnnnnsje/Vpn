@@ -168,7 +168,7 @@ app.get("/api/account", requireTelegramAuth, requireDatabase, async (req, res) =
     const result = await pool.query("SELECT telegram_id, first_name, username, account_code, referral_code, created_at, trial_granted_at, access_until FROM neriva_accounts WHERE telegram_id = $1", [String(req.telegramUser.id)]);
     const row = result.rows[0];
     const referralUrl = "https://t.me/NerivaVPN_bot?start=ref_" + row.referral_code;
-    res.json({ account: { id: row.account_code, telegramId: String(row.telegram_id), firstName: row.first_name, username: row.username, createdAt: row.created_at }, subscription: { active: !!row.access_until && new Date(row.access_until) > new Date(), accessUntil: row.access_until, trialAlreadyGranted: !!row.trial_granted_at }, referral: { code: row.referral_code, url: referralUrl, trackingEnabled: false }, channel: { configured: !!(process.env.REQUIRED_CHANNEL_ID && process.env.REQUIRED_CHANNEL_URL), url: process.env.REQUIRED_CHANNEL_URL || null } });
+    res.json({ account: { id: row.account_code, telegramId: String(row.telegram_id), firstName: row.first_name, username: row.username, createdAt: row.created_at }, subscription: { active: !!row.access_until && new Date(row.access_until) > new Date(), accessUntil: row.access_until, trialAlreadyGranted: !!row.trial_granted_at }, referral: { code: row.referral_code, url: referralUrl, trackingEnabled: false }, channel: { configured: true, url: process.env.REQUIRED_CHANNEL_URL || "https://t.me/NerivaVPN" } });
   } catch (error) {
     console.error("account endpoint failed:", error.message);
     res.status(503).json({ error: "Не удалось загрузить аккаунт. Попробуй позже." });
@@ -176,9 +176,8 @@ app.get("/api/account", requireTelegramAuth, requireDatabase, async (req, res) =
 });
 
 app.post("/api/claim-subscription", requireTelegramAuth, requireDatabase, async (req, res) => {
-  const channelId = process.env.REQUIRED_CHANNEL_ID;
-  const channelUrl = process.env.REQUIRED_CHANNEL_URL;
-  if (!channelId || !channelUrl) return res.status(503).json({ error: "Обязательный Telegram-канал ещё не настроен." });
+  const channelId = process.env.REQUIRED_CHANNEL_ID || "@NerivaVPN";
+  const channelUrl = process.env.REQUIRED_CHANNEL_URL || "https://t.me/NerivaVPN";
   const tgResponse = await fetch(`https://api.telegram.org/bot${getTelegramBotToken()}/getChatMember`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id: channelId, user_id: req.telegramUser.id })
   });
@@ -201,7 +200,24 @@ app.post("/api/claim-subscription", requireTelegramAuth, requireDatabase, async 
       return res.status(409).json({ granted: false, error: "Пробный месяц уже выдавался этому аккаунту.", accessUntil: existing.rows[0]?.access_until || null });
     }
     await client.query("COMMIT");
-    return res.json({ granted: true, days: 30, accessUntil: result.rows[0].access_until });
+    let notificationSent = false;
+    try {
+      const notifyResponse = await fetch("https://api.telegram.org/bot" + getTelegramBotToken() + "/sendMessage", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          chat_id: req.telegramUser.id,
+          text: "🔥 Поздравляем! Тебе активирована бесплатная подписка NERIVA на 30 дней.\n\nДоступ действует до: " + new Date(result.rows[0].access_until).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" }) + "\n\nСпасибо, что подписался на @NerivaVPN!"
+        }),
+        signal: AbortSignal.timeout(8000)
+      });
+      const notifyData = await notifyResponse.json().catch(() => null);
+      notificationSent = !!(notifyResponse.ok && notifyData?.ok);
+      if (!notificationSent) console.warn("Trial notification was not delivered:", notifyData?.error_code || notifyResponse.status);
+    } catch (notifyError) {
+      console.warn("Trial notification failed:", notifyError?.name || "unknown");
+    }
+    return res.json({ granted: true, days: 30, accessUntil: result.rows[0].access_until, notificationSent });
   } catch (error) {
     await client.query("ROLLBACK");
     console.error("subscription claim failed:", error.message);
