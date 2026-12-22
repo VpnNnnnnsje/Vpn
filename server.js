@@ -42,7 +42,7 @@ function validateTelegramInitData(initData, botToken) {
   if (!receivedHash || !/^[a-f0-9]{64}$/i.test(receivedHash)) return { user: null, reason: "hash_missing_or_invalid" };
   if (!Number.isSafeInteger(authDate) || authDate > now + 60 || now - authDate > 86400) return { user: null, reason: "auth_date_invalid_or_expired" };
   params.delete("hash");
-  const dataCheckString = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => `${key}=${value}`).join("\n");
+  const dataCheckString = [...params.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, value]) => `${key}=${value}`).join("\n");
   const secretKey = crypto.createHmac("sha256", "WebAppData").update(botToken).digest();
   const calculatedHash = crypto.createHmac("sha256", secretKey).update(dataCheckString).digest();
   const expectedHash = Buffer.from(receivedHash, "hex");
@@ -86,6 +86,20 @@ async function ensureSchema() {
 app.get("/privacy", (_req, res) => res.sendFile(path.join(__dirname, "public", "privacy.html")));
 app.get("/faq", (_req, res) => res.sendFile(path.join(__dirname, "public", "faq.html")));
 app.get("/api/health", (_req, res) => res.json({ ok: true, app: "NERIVA VPN" }));
+app.get("/api/telegram-bot-check", async (_req, res) => {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) return res.status(503).json({ configured: false, error: "Bot token is not configured" });
+  try {
+    const response = await fetch("https://api.telegram.org/bot" + token + "/getMe", { signal: AbortSignal.timeout(8000) });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.ok || !data.result?.is_bot) {
+      return res.status(502).json({ configured: true, valid: false, error: "Telegram rejected the configured bot token" });
+    }
+    return res.json({ configured: true, valid: true, username: data.result.username || null, firstName: data.result.first_name || null });
+  } catch {
+    return res.status(502).json({ configured: true, valid: false, error: "Could not contact Telegram Bot API" });
+  }
+});
 app.get("/api/servers", (_req, res) => res.json({ servers }));
 
 app.post("/api/session", (req, res) => {
