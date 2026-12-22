@@ -77,7 +77,18 @@ async function verifyTelegramSession(){
     const response = await fetch("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({initData:telegramInitData})});
     const data = await response.json();
     if(data.authenticated){ message.textContent = "Аккаунт Telegram подтверждён. Твой ID и подписка — ниже."; await loadAccount(); }
-    else message.textContent = data.error || "Не удалось подтвердить профиль Telegram.";
+    else {
+      const reasons = {
+        missing_init_data: "Telegram не передал данные входа. Нужно открыть именно кнопку приложения в боте.",
+        payload_too_large: "Данные Telegram слишком большие для проверки.",
+        duplicate_fields: "Telegram передал повторяющиеся поля авторизации.",
+        hash_missing_or_invalid: "В данных Telegram отсутствует корректная подпись.",
+        auth_date_invalid_or_expired: "Данные входа Telegram устарели. Полностью закрой и заново открой приложение.",
+        hash_mismatch: "Подпись Telegram не совпала. Вероятно, в Railway задан токен не того бота или старый токен.",
+        user_invalid: "Telegram не передал корректный профиль пользователя."
+      };
+      message.textContent = reasons[data.reason] || data.error || "Не удалось подтвердить профиль Telegram.";
+    }
   }catch{ message.textContent = "Не удалось проверить вход через Telegram."; }
 }
 button.addEventListener("click", async () => {
