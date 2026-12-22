@@ -84,8 +84,8 @@ async function ensureSchema() {
       telegram_id BIGINT PRIMARY KEY,
       first_name TEXT NOT NULL DEFAULT '',
       username TEXT NOT NULL DEFAULT '',
-      account_code TEXT UNIQUE,
-      referral_code TEXT UNIQUE,
+      account_code TEXT,
+      referral_code TEXT,
       referred_by TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       trial_granted_at TIMESTAMPTZ,
@@ -93,6 +93,18 @@ async function ensureSchema() {
       subscription_source TEXT
     )
   `);
+  await pool.query("ALTER TABLE neriva_accounts ADD COLUMN IF NOT EXISTS account_code TEXT");
+  await pool.query("ALTER TABLE neriva_accounts ADD COLUMN IF NOT EXISTS referral_code TEXT");
+  await pool.query("ALTER TABLE neriva_accounts ADD COLUMN IF NOT EXISTS referred_by TEXT");
+  const missingCodes = await pool.query("SELECT telegram_id FROM neriva_accounts WHERE account_code IS NULL OR referral_code IS NULL");
+  for (const row of missingCodes.rows) {
+    await pool.query(
+      "UPDATE neriva_accounts SET account_code = COALESCE(account_code, $2), referral_code = COALESCE(referral_code, $3) WHERE telegram_id = $1",
+      [String(row.telegram_id), "NVR-" + crypto.randomBytes(4).toString("hex").toUpperCase(), crypto.randomBytes(5).toString("hex").toUpperCase()]
+    );
+  }
+  await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS neriva_accounts_account_code_uq ON neriva_accounts(account_code)");
+  await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS neriva_accounts_referral_code_uq ON neriva_accounts(referral_code)");
 }
 
 async function configureTelegramMenuButton() {
