@@ -93,11 +93,13 @@ app.get("/api/telegram-bot-check", async (_req, res) => {
     const response = await fetch("https://api.telegram.org/bot" + token + "/getMe", { signal: AbortSignal.timeout(8000) });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok || !data.result?.is_bot) {
-      return res.status(502).json({ configured: true, valid: false, error: "Telegram rejected the configured bot token" });
+      console.warn("Telegram bot identity check rejected:", { httpStatus: response.status, errorCode: data?.error_code || null });
+      return res.status(502).json({ configured: true, valid: false, reason: response.status === 401 ? "token_rejected" : "telegram_api_error" });
     }
-    return res.json({ configured: true, valid: true, username: data.result.username || null, firstName: data.result.first_name || null });
-  } catch {
-    return res.status(502).json({ configured: true, valid: false, error: "Could not contact Telegram Bot API" });
+    return res.json({ configured: true, valid: true, username: data.result.username || null });
+  } catch (error) {
+    console.warn("Telegram bot identity check network failure:", error?.name || "unknown");
+    return res.status(502).json({ configured: true, valid: false, reason: "telegram_unreachable" });
   }
 });
 app.get("/api/servers", (_req, res) => res.json({ servers }));
